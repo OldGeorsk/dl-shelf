@@ -1,5 +1,5 @@
 function syncAccessibleChromeLabels() {
-  for (const node of document.querySelectorAll("#toggleFolders, #sidebarExpandZone, #scanOptions summary, .detail-step")) {
+  for (const node of document.querySelectorAll("#toggleFolders, #scanOptions summary, .detail-step")) {
     if (node.dataset.i18nAria) node.title = I18n.t(node.dataset.i18nAria);
   }
   document.querySelectorAll(".page-nav a").forEach((link) => {

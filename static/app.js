@@ -225,6 +225,7 @@ if (sidebarExpandZone) {
 
 function setActiveSection(section, { updateHash = true } = {}) {
   const isFolders = section === "folders";
+  management.section(isFolders);
   if (el.worksWorkspace) el.worksWorkspace.hidden = isFolders;
   if (el.folderPane) el.folderPane.hidden = !isFolders;
   if (isFolders) requestAnimationFrame(positionRootFilterIndicator);
@@ -319,7 +320,7 @@ async function loadWorks(query = queryFromUrl(), { updateHistory = false, replac
   }
   if (updateHistory) {
     const url = `${window.location.pathname}${params.size ? `?${params}` : ""}${window.location.hash}`;
-    window.history[replace ? "replaceState" : "pushState"]({}, "", url);
+    window.history[replace || management.active ? "replaceState" : "pushState"]({}, "", url);
   }
   state.requestController?.abort();
   const controller = new AbortController();
@@ -333,6 +334,7 @@ async function loadWorks(query = queryFromUrl(), { updateHistory = false, replac
     const previousQuery = state.query;
     const previousTotal = state.totalWorks;
     state.works = data.works || [];
+    management.sync(data.excluded);
     state.totalWorks = Number(data.total_works || 0);
     state.matchedWorks = Number(data.matched_works || 0);
     state.query = data.query || emptyQuery();
@@ -580,6 +582,7 @@ function renderWorks(keepCovers = false) {
   // Metric updates may reorder works, but cannot change their cover sources.
   const images = keepCovers ? [...visible.querySelectorAll("img[data-art]")].filter(img => img.naturalWidth) : [];
   visible.innerHTML = current.map((work, i) => (gallery ? cardHtml(work, i) : rowHtml(work, i))).join("");
+  management.rows(current);
   for (const img of images) {
     const next = visible.querySelector(`img[data-art="${CSS.escape(img.dataset.art)}"]`);
     if (!next) continue;
@@ -774,6 +777,7 @@ wideScreen.addEventListener("change", () => {
 function renderDetails() {
   const work = state.detailWork;
   if (!work) return;
+  management.detail(work);
   const index = state.works.indexOf(work);
   previousWork.disabled = index <= 0;
   nextWork.disabled = index >= state.works.length - 1;
@@ -1892,6 +1896,11 @@ document.addEventListener("click", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || document.querySelector("dialog:modal:not(#workDetails)")) return;
+  if (management.active && event.key === "Escape" && !document.querySelector(openMenu)) {
+    event.preventDefault();
+    management.exit();
+    return;
+  }
   if (!event.target.closest("#folderPane") && el.details.open && !document.querySelector(openMenu)) {
     if (event.key === "Escape" && (!pathConfirm.hidden || isPinned())) {
       event.preventDefault();
@@ -1954,6 +1963,7 @@ el.details.addEventListener("close", () => {
   clearRepair();
   state.detailWork = null;
   state.detailTrigger = null;
+  if (management.active) return;
   highlightWork();
   if (pinned && document.activeElement.matches("input,select,textarea")) return;
   if (!pinned) el.worksScroll.scrollTop = state.detailScroll;
@@ -1978,6 +1988,7 @@ function hideCoverPreview() {
 }
 
 el.worksScroll.addEventListener("pointerover", (event) => {
+  if (management.active) return;
   const button = event.target.closest("[data-cover]");
   const img = button?.querySelector("img");
   if (!img || img.hidden || button.contains(event.relatedTarget) || event.pointerType === "touch"
@@ -2033,6 +2044,10 @@ function openCover(button) {
 
 el.worksScroll.addEventListener("click", (event) => {
   const target = event.target;
+  if (management.active && target.closest("[data-work-row]")) {
+    management.pick(target.closest("[data-work-row]"), event.shiftKey);
+    return;
+  }
   const toggle = target.closest("[data-tags-toggle]");
   if (toggle) {
     const work = state.works.find((item) => item.rj === toggle.dataset.tagsToggle);
@@ -2118,6 +2133,7 @@ el.jobCancel?.addEventListener("click", async () => {
 });
 
 I18n.bindSwitcher();
+management.init();
 setActiveSection(window.location.hash === "#folders" ? "folders" : "works", { updateHash: false });
 loadWorks(queryFromUrl());
 updateRoots();

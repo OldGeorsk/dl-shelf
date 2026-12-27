@@ -6,6 +6,7 @@ import json
 import secrets
 import mimetypes
 import os
+import re
 import select
 import sqlite3
 import subprocess
@@ -201,6 +202,8 @@ class AppHandler(BaseHTTPRequestHandler):
                 self._scan_roots()
             elif parsed.path == "/api/fetch":
                 self._fetch_missing()
+            elif parsed.path == "/api/update-exclusions":
+                self._update_exclusions()
             elif parsed.path == "/api/metrics/refresh":
                 self._refresh_metrics()
             elif parsed.path.startswith("/api/jobs/") and parsed.path.endswith("/cancel"):
@@ -576,11 +579,30 @@ class AppHandler(BaseHTTPRequestHandler):
             return
         self._json({"job": job.to_dict()})
 
+    def _update_exclusions(self) -> None:
+        if not self._validate_sensitive_request():
+            return
+        payload = self._read_json(max_size=1024 * 1024)
+        rjs, excluded = payload.get("rjs"), payload.get("excluded")
+        if (not isinstance(excluded, bool) or not isinstance(rjs, list) or not rjs
+                or not all(isinstance(rj, str) and re.fullmatch(r"[Rr][Jj][0-9]{6,9}", rj) for rj in rjs)):
+            self._json({"error": "Invalid selection", "error_code": "manage.invalid"}, HTTPStatus.BAD_REQUEST)
+            return
+        try:
+            with Store(DB_PATH) as store:
+                store.set_update_exclusions({rj.upper() for rj in rjs}, excluded)
+                self._json({"excluded": sorted(store.update_exclusions())})
+        except ValueError:
+            self._json({"error": "Unknown work", "error_code": "manage.invalid"}, HTTPStatus.BAD_REQUEST)
+        except sqlite3.Error:
+            self._json({"error": "Save failed", "error_code": "manage.failed"}, HTTPStatus.SERVICE_UNAVAILABLE)
+
     def _works(self, query: str) -> None:
         filters = parse_search_query(query)
         try:
             with Store(DB_PATH) as store:
                 all_works = store.list_works()
+                excluded = store.update_exclusions()
                 known_roots = [path for path, _ in store.list_scan_roots()]
             result = search_library(all_works, known_roots=known_roots, **filters)
         except ValueError as exc:
@@ -589,6 +611,7 @@ class AppHandler(BaseHTTPRequestHandler):
         self._json(
             {
                 "works": [work.to_dict() for work in result["works"]],
+                "excluded": sorted(excluded),
                 "total_works": result["total_works"],
                 "matched_works": result["matched_works"],
                 "query": result["query"],
@@ -723,13 +746,15 @@ def _run_scan_job(reporter: JobReporter, roots: tuple[str, ...], should_fetch: b
 
     with Store(DB_PATH) as store:
         store.upsert_scanned(scanned)
+        if should_fetch:
+            excluded = store.update_exclusions()
     reporter.update(scanned_works=len(scanned))
 
     if reporter.is_cancelled():
         return
 
     if should_fetch:
-        _fetch_works(reporter, scanned, proxy)
+        _fetch_works(reporter, [work for work in scanned if work.rj not in excluded], proxy)
     else:
         reporter.update(
             completed=len(scanned),
@@ -741,7 +766,8 @@ def _run_scan_job(reporter: JobReporter, roots: tuple[str, ...], should_fetch: b
 
 def _run_fetch_missing_job(reporter: JobReporter, proxy: str) -> None:
     with Store(DB_PATH) as store:
-        works = [work for work in store.list_works() if work.fetch_status != "成功"]
+        excluded = store.update_exclusions()
+        works = [work for work in store.list_works() if work.fetch_status != "成功" and work.rj not in excluded]
     _fetch_works(reporter, works, proxy)
 
 
@@ -863,7 +889,8 @@ def _metric_candidates(works: list[Work], force: bool) -> list[Work]:
 
 def _run_metrics_refresh_job(reporter: JobReporter, proxy: str, force: bool) -> None:
     with Store(DB_PATH) as store:
-        works = _metric_candidates(store.list_works(), force)
+        excluded = store.update_exclusions()
+        works = _metric_candidates([work for work in store.list_works() if work.rj not in excluded], force)
     _fetch_metrics_works(reporter, works, proxy)
 
 

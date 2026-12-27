@@ -1,0 +1,116 @@
+/* Both sets of commands occupy the same slot so the mode toggle stays put. */
+.action-slot { display: grid; min-width: 0; }
+.browse-actions, #selectionTools, .policy-filters, #policyScopes, .policy-actions, .policy-all {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.browse-actions, #selectionTools { grid-area: 1 / 1; justify-content: flex-end; }
+.managing .browse-actions { visibility: hidden; pointer-events: none; }
+#manageWorks { min-width: 112px; }
+:lang(en) #manageWorks { min-width: 154px; }
+#manageWorks[aria-pressed=true], #policyScopes [aria-pressed=true] {
+  background: var(--ink);
+  color: var(--surface);
+  border-color: var(--ink);
+}
+#selectionCount { border-left: 4px solid var(--primary); padding-left: 8px; min-width: 6em; }
+#openExclusions { border-top: 1px solid var(--rule); }
+.results-layout { display: flex; min-height: 0; flex: 1; }
+.results-layout .works-scroll { min-width: 0; }
+.results-layout:has(#selectionPanel:not([hidden])) .works-scroll { container-type: inline-size; }
+.managing [data-work-row] { user-select: none; cursor: pointer; }
+.managing .work-cell { grid-template-columns: 18px var(--cover-width) minmax(0, 1fr); }
+.managing .work-card { position: relative; }
+.work-card .work-check {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  z-index: 2;
+  box-shadow: 0 0 0 3px var(--surface);
+}
+.managing [data-work-row] [inert] { pointer-events: none; }
+.excluded-label {
+  display: inline-block;
+  font: 600 12px var(--font-text);
+  border-left: 3px solid var(--primary);
+  padding-left: 5px;
+  color: var(--ink);
+}
+#selectionPanel, #exclusionManager[open] {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  padding: 0;
+}
+#selectionPanel { flex: 0 0 clamp(290px, 25vw, 370px); margin: 12px 14px 12px 0; }
+#selectionPanel header, #exclusionManager header, #selectedWorks > div, #policyList label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--rule);
+  padding: 10px 14px;
+}
+#selectionPanel header { background: var(--ink); color: var(--surface); }
+#selectedWorks, #policyList { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+#selectedWorks > div > div, #policyList label > div { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+#selectedWorks p, #policyList p, .policy-actions p { font-size: 13px; }
+.policy-actions { border-top: 1px solid var(--rule); padding: 12px 14px; background: var(--bg); }
+.policy-actions strong { margin-right: auto; }
+.policy-actions p { flex-basis: 100%; color: var(--ink); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+#selectionPanel .policy-actions > * { width: 100%; }
+#exclusionManager {
+  width: min(840px, 94vw);
+  height: min(620px, 88dvh);
+  border-radius: 0;
+  margin: auto;
+}
+#exclusionManager::backdrop { background: rgba(0,0,0,.48); }
+.policy-filters, .policy-all { padding: 10px 14px; }
+#policySearch { flex: 1; width: 160px; min-width: 120px; }
+#policyReason { width: auto; }
+.policy-all { background: var(--surface-muted); }
+.policy-all span { margin: 0; }
+#policyList label, .policy-all { cursor: pointer; }
+#policyList label:hover, #policyList label:has(:checked) { background: var(--surface-muted); }
+#policyList > p { text-align: center; padding: 22px; }
+.library-layout #pageCheck { vertical-align: middle; margin-right: 12px; }
+.library-layout :is(#pageCheck, #policyAll):indeterminate { background: var(--ink); box-shadow: inset 0 0 0 3px var(--surface); }
+.selection-reason { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@container (max-width: 930px) {
+  .results-layout { flex-direction: column; }
+  #selectionPanel { flex: 0 1 auto; max-height: 40%; margin: 0 12px; }
+  #selectionPanel header, #selectionPanel .policy-actions { padding: 5px 10px; }
+  #selectionPanel .policy-actions > * { width: auto; }
+  #selectedWorks { flex: auto; }
+}
+@media (max-width: 760px) {
+  .results-layout { display: block; }
+  .results-layout:has(#selectionPanel:not([hidden])) .works-scroll { container-type: normal; }
+  #selectionPanel { position: sticky; bottom: 0; max-height: 40dvh; z-index: 5; }
+  .action-slot { width: 100%; }
+  .browse-actions, #selectionTools { justify-content: flex-start; }
+}
+@keyframes management-in {
+  from { opacity: 0; transform: translateY(4px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #selectionTools, #selectionPanel, #exclusionManager[open] { animation: management-in 180ms var(--ease-snap); }
+  #policyList label, .managing [data-work-row] {
+    transition: background-color 180ms var(--ease-snap), box-shadow 180ms var(--ease-snap), border-color 180ms var(--ease-snap);
+  }
+  #manageWorks, #selectionTools button, #selectionPanel button, #exclusionManager button, #detailPolicy button {
+    transition-timing-function: var(--ease-snap);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #manageWorks, #selectionTools *, #selectionPanel *, #exclusionManager *, #detailPolicy *, .managing [data-work-row] {
+    transition: none;
+    animation: none;
+  }
+}

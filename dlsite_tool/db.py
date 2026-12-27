@@ -101,6 +101,9 @@ class Store:
             """
         )
         self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS update_exclusions (rj TEXT PRIMARY KEY REFERENCES works(rj) ON DELETE CASCADE)"
+        )
+        self.conn.execute(
             """
             CREATE TABLE IF NOT EXISTS subtitle_bindings (
                 rj TEXT NOT NULL, source TEXT NOT NULL, track TEXT NOT NULL,
@@ -332,6 +335,18 @@ class Store:
                 work.rj,
             ),
         )
+
+    def update_exclusions(self) -> set[str]:
+        return {row[0] for row in self.conn.execute("SELECT rj FROM update_exclusions")}
+
+    def set_update_exclusions(self, rjs: set[str], excluded: bool) -> None:
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            if not rjs.issubset(row[0] for row in self.conn.execute("SELECT rj FROM works")):
+                raise ValueError("Unknown work")
+            sql = ("INSERT OR IGNORE INTO update_exclusions(rj) VALUES (?)" if excluded
+                   else "DELETE FROM update_exclusions WHERE rj = ?")
+            self.conn.executemany(sql, ((rj,) for rj in rjs))
 
     def list_works(self) -> list[Work]:
         rows = self.conn.execute("SELECT * FROM works ORDER BY rj").fetchall()

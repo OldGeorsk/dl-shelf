@@ -13,6 +13,7 @@
   const MAX_SCALE = 1.16;
   const HIGH_RATING_THRESHOLD = 4.80;
   const DAILY_STORAGE_KEY = "dlsite-tool.daily-random";
+  const MAX_HISTORY = 50;
   const MAX_THUMB_CONCURRENT = 4;
 
   const randomState = {
@@ -35,6 +36,7 @@
       circle: "",
       min_rating: 0,
     },
+    dailyDate: "",
     currentWork: null,
     dailyRj: null,
     history: [],
@@ -100,6 +102,40 @@
       /* ignore */
     }
   }
+
+  function saveDailyState() {
+    const today = todayKey();
+    randomState.dailyDate = today;
+    if (!randomState.dailyRj && !randomState.currentWork && randomState.history.length === 0) {
+      writeDailyStorage(null);
+      return;
+    }
+    writeDailyStorage({
+      date: today,
+      dailyRj: randomState.dailyRj || "",
+      currentRj: randomState.currentWork?.rj || "",
+      history: randomState.history.slice(-MAX_HISTORY).map((w) => w.rj),
+      drawn: [...randomState.drawnSet],
+    });
+  }
+
+  function resetForNewDayIfNeeded() {
+    const today = todayKey();
+    if (!randomState.dailyDate) {
+      randomState.dailyDate = today;
+      return false;
+    }
+    if (randomState.dailyDate === today) return false;
+    randomState.dailyDate = today;
+    randomState.dailyRj = null;
+    randomState.currentWork = null;
+    randomState.history = [];
+    randomState.drawnSet.clear();
+    writeDailyStorage(null);
+    return true;
+  }
+
+  randomState.dailyDate = todayKey();
 
   function splitSpaceTags(text) {
     return [...new Set(String(text || "").split(/\s+/).filter(Boolean))];
@@ -301,23 +337,31 @@
       randomState.loaded = true;
       randomState.dirty = false;
 
+      if (resetForNewDayIfNeeded()) {
+        // Stale in-memory day cleared above.
+      }
       if (randomState.currentWork) {
         randomState.currentWork = workByRj(randomState.currentWork.rj) || randomState.currentWork;
       }
       randomState.history = randomState.history.map((w) => workByRj(w.rj) || w);
 
-      if (!randomState.dailyRj) {
+      if (!randomState.dailyRj && randomState.history.length === 0) {
         const saved = readDailyStorage();
-        if (saved && saved.date === todayKey()) {
-          const dailyWork = workByRj(saved.rj);
-          if (dailyWork) {
-            randomState.dailyRj = dailyWork.rj;
-            randomState.currentWork = dailyWork;
-            if (!randomState.history.some((w) => w.rj === dailyWork.rj)) {
-              randomState.history = [dailyWork, ...randomState.history];
-            }
-            randomState.drawnSet.add(dailyWork.rj);
+        const today = todayKey();
+        if (saved && saved.date === today) {
+          const savedDailyRj = saved.dailyRj || saved.rj || "";
+          const dailyWork = savedDailyRj ? workByRj(savedDailyRj) : null;
+          const historyRjs = Array.isArray(saved.history) ? saved.history : (dailyWork ? [dailyWork.rj] : []);
+          randomState.history = historyRjs.map((rj) => workByRj(rj)).filter(Boolean).slice(-MAX_HISTORY);
+          randomState.dailyRj = dailyWork ? dailyWork.rj : null;
+          const savedCurrent = saved.currentRj ? workByRj(saved.currentRj) : null;
+          randomState.currentWork = savedCurrent || randomState.history[randomState.history.length - 1] || dailyWork || null;
+          const drawnRjs = Array.isArray(saved.drawn) ? saved.drawn : (dailyWork ? [dailyWork.rj] : []);
+          for (const rj of drawnRjs) {
+            if (workByRj(rj)) randomState.drawnSet.add(rj);
           }
+        } else if (saved) {
+          writeDailyStorage(null);
         }
       }
 
@@ -553,13 +597,16 @@
 
     if (!randomState.dailyRj) {
       randomState.dailyRj = winner.rj;
-      writeDailyStorage({ date: todayKey(), rj: winner.rj });
     }
 
     randomState.currentWork = winner;
     if (randomState.history[randomState.history.length - 1]?.rj !== winner.rj) {
       randomState.history.push(winner);
+      if (randomState.history.length > MAX_HISTORY) {
+        randomState.history = randomState.history.slice(-MAX_HISTORY);
+      }
     }
+    saveDailyState();
 
     updateSpinButton();
     updateTelemetry();
@@ -579,6 +626,7 @@
     const pool = getEligiblePool();
     if (pool.length === 0) return;
 
+    resetForNewDayIfNeeded();
     ensureAudio();
     const winner = pickWinner(pool);
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -590,12 +638,15 @@
       randomState.spinning = false;
       if (!randomState.dailyRj) {
         randomState.dailyRj = winner.rj;
-        writeDailyStorage({ date: todayKey(), rj: winner.rj });
       }
       randomState.currentWork = winner;
       if (randomState.history[randomState.history.length - 1]?.rj !== winner.rj) {
         randomState.history.push(winner);
+        if (randomState.history.length > MAX_HISTORY) {
+          randomState.history = randomState.history.slice(-MAX_HISTORY);
+        }
       }
+      saveDailyState();
       updateSpinButton();
       updateTelemetry();
       renderResultStage();
@@ -880,6 +931,7 @@
     const w = randomState.history[idx];
     if (!w) return;
     randomState.currentWork = w;
+    saveDailyState();
     renderStandbyStrip(w);
     updateTelemetry();
     renderResultStage();
@@ -982,6 +1034,14 @@
   window.addEventListener("sectionchange", (event) => {
     const section = event.detail?.section;
     if (section === "random") {
+      if (resetForNewDayIfNeeded() && randomState.loaded && !randomState.spinning) {
+        renderStandbyStrip();
+        updateSpinButton();
+        updateTelemetry();
+        renderResultStage();
+        renderHistoryStrip();
+        syncFilterUI();
+      }
       loadRandomPool();
       requestAnimationFrame(() => {
         if (!randomState.spinning && rollerCardNodes.length > 0) {

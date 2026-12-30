@@ -1,6 +1,6 @@
 // Measure media progress, not open tabs or byte-range requests.
 function trackListening(audio) {
-  let grant, play, revision, enabled, pending, previous, pausedAt, startedAt;
+  let grant, play, revision, enabled, pending, previous, pausedAt, startedAt, currentRj = "", notified = false;
   let played, covered, skip, lastSave, warned;
   function hourStart(ms) {
     const local = new Date(ms);
@@ -41,6 +41,10 @@ function trackListening(audio) {
         return response.json();
       }).then(data => {
         if (data.stale) settings(data);
+        if (!data.stale && currentRj && !notified) {
+          notified = true;
+          window.dispatchEvent(new CustomEvent("listeningrecorded", { detail: { rj: currentRj } }));
+        }
         if (part.saved === elapsed && pending.get(bucket) === part && bucket < hourStart(Date.now()))
           pending.delete(bucket);
       }).catch(() => {
@@ -107,10 +111,12 @@ function trackListening(audio) {
   for (const [event, fn] of Object.entries(events)) audio.addEventListener(event, fn);
   window.addEventListener("pagehide", pause);
   return {
-    attach(result) {
+    attach(result, workRj = "") {
       grant = new URL(result.url, location.href).searchParams.get("id");
       revision = result.listening.revision;
       enabled = result.listening.enabled;
+      currentRj = workRj;
+      notified = false;
       reset();
     },
     detach,

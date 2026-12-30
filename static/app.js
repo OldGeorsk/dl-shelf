@@ -54,6 +54,8 @@ const state = {
   repairMissingPath: "",
   lastJob: null,
   busy: false,
+  activeSection: "works",
+  detailSource: "works",
 };
 
 const JOB_STORAGE_KEY = "dlsite-tool.active-job";
@@ -77,8 +79,12 @@ const el = {
   sidebarRootsList: document.querySelector("#sidebarRootsList"),
   worksWorkspace: document.querySelector("#worksWorkspace"),
   folderPane: document.querySelector("#folderPane"),
+  randomPane: document.querySelector("#randomPane"),
   worksLockup: document.querySelector("#worksLockup"),
   foldersLockup: document.querySelector("#foldersLockup"),
+  randomLockup: document.querySelector("#randomLockup"),
+  actionSlot: document.querySelector(".action-slot"),
+  randomTopControls: document.querySelector("#randomTopControls"),
   navPendingBadge: document.querySelector("#navPendingBadge"),
   rootFilters: document.querySelector("#rootFilters"),
   refreshRoots: document.querySelector("#refreshRoots"),
@@ -223,39 +229,59 @@ if (sidebarExpandZone) {
   window.addEventListener("resize", () => { sidebarZoneRect = null; });
 }
 
+function sectionFromHash() {
+  if (window.location.hash === "#folders") return "folders";
+  if (window.location.hash === "#random") return "random";
+  return "works";
+}
+
 function setActiveSection(section, { updateHash = true } = {}) {
-  const isFolders = section === "folders";
-  management.section(isFolders);
-  if (el.worksWorkspace) el.worksWorkspace.hidden = isFolders;
+  const target = section === "folders" || section === "random" ? section : "works";
+  const isWorks = target === "works";
+  const isFolders = target === "folders";
+  const isRandom = target === "random";
+  state.activeSection = target;
+  if (!isWorks && el.details.open && isPinned()) {
+    el.details.close();
+  }
+  management.section(!isWorks);
+  if (el.worksWorkspace) el.worksWorkspace.hidden = !isWorks;
   if (el.folderPane) el.folderPane.hidden = !isFolders;
+  if (el.randomPane) el.randomPane.hidden = !isRandom;
   if (isFolders) requestAnimationFrame(positionRootFilterIndicator);
   if (el.worksLockup) {
-    el.worksLockup.hidden = isFolders;
-    if (!isFolders) el.worksLockup.classList.add("revealed");
+    el.worksLockup.hidden = !isWorks;
+    if (isWorks) el.worksLockup.classList.add("revealed");
   }
   if (el.foldersLockup) {
     el.foldersLockup.hidden = !isFolders;
     if (isFolders) el.foldersLockup.classList.add("revealed");
   }
+  if (el.randomLockup) {
+    el.randomLockup.hidden = !isRandom;
+    if (isRandom) el.randomLockup.classList.add("revealed");
+  }
+  if (el.actionSlot) el.actionSlot.hidden = isRandom;
+  if (el.randomTopControls) el.randomTopControls.hidden = !isRandom;
   document.querySelectorAll(".page-nav a[data-nav-view]").forEach((link) => {
-    const active = link.dataset.navView === (isFolders ? "folders" : "works");
+    const active = link.dataset.navView === target;
     if (active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
-  if (isFolders && el.viewSwitch) {
-    // Keep viewSwitch clean when returning
-  } else if (!isFolders && el.viewSwitch) {
+  if (isWorks && el.viewSwitch) {
     requestAnimationFrame(() => {
       const activeTab = el.viewSwitch.querySelector('[aria-pressed="true"]');
       window.EndfieldUI?.moveIndicator(el.viewSwitch, activeTab, el.viewSwitch.querySelector(".ef-tab-indicator"));
     });
   }
   if (updateHash) {
-    const nextUrl = isFolders ? `${window.location.pathname}${window.location.search}#folders` : `${window.location.pathname}${window.location.search}`;
-    if (window.location.hash !== (isFolders ? "#folders" : "")) {
+    const nextHash = isFolders ? "#folders" : isRandom ? "#random" : "";
+    const nextUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
+    if (window.location.hash !== nextHash) {
       history.replaceState(null, "", nextUrl);
     }
   }
+  window.dispatchEvent(new CustomEvent("sectionchange", { detail: { section: target } }));
 }
 
 document.querySelectorAll(".page-nav a[data-nav-view]").forEach((link) => {
@@ -266,7 +292,7 @@ document.querySelectorAll(".page-nav a[data-nav-view]").forEach((link) => {
 });
 
 window.addEventListener("hashchange", () => {
-  setActiveSection(window.location.hash === "#folders" ? "folders" : "works", { updateHash: false });
+  setActiveSection(sectionFromHash(), { updateHash: false });
 });
 
 function emptyQuery() {
@@ -779,11 +805,15 @@ function renderDetails() {
   if (!work) return;
   management.detail(work);
   const index = state.works.indexOf(work);
+  const hideListControls = state.detailSource === "random" || index < 0;
+  previousWork.hidden = hideListControls;
+  nextWork.hidden = hideListControls;
+  pinDetails.hidden = hideListControls;
   previousWork.disabled = index <= 0;
   nextWork.disabled = index >= state.works.length - 1;
   document.querySelector("#detailRj").textContent = work.rj;
   const posEl = document.querySelector("#detailPos");
-  if (posEl) posEl.textContent = index >= 0 ? `${String(index + 1).padStart(2, "0")} / ${String(state.works.length).padStart(2, "0")}` : "";
+  if (posEl) posEl.textContent = (!hideListControls && index >= 0) ? `${String(index + 1).padStart(2, "0")} / ${String(state.works.length).padStart(2, "0")}` : "";
   document.querySelector("#workDetailsTitle").textContent = workTitle(work);
   document.querySelector("#openPlayer").disabled = el.openFolder.disabled = !work.local_paths?.length;
   const cover = coverHtml(work, { badge: false, hd: true });
@@ -822,13 +852,15 @@ function renderDetails() {
     </section>`;
 }
 
-function showDetails(rj, trigger) {
-  const work = state.works.find((item) => item.rj === rj);
+function showDetails(rjOrWork, trigger) {
+  const isWorkObj = rjOrWork && typeof rjOrWork === "object";
+  const work = isWorkObj ? rjOrWork : state.works.find((item) => item.rj === rjOrWork);
   if (!work) return;
   const wasOpen = el.details.open;
   hideCoverPreview();
   clearRepair();
   state.detailWork = work;
+  state.detailSource = isWorkObj && state.activeSection === "random" ? "random" : "works";
   state.detailTrigger = trigger;
   state.detailScroll = el.worksScroll.scrollTop;
   state.detailSession += 1;
@@ -1438,6 +1470,7 @@ async function pollJob(jobId) {
         loadWorks();
         updateRoots();
       }
+      window.dispatchEvent(new CustomEvent("libraryupdated", { detail: { type } }));
       return;
     }
   } catch {
@@ -1908,7 +1941,7 @@ document.addEventListener("keydown", (event) => {
       else el.details.close();
       return;
     }
-    if (pathConfirm.hidden && !event.target.closest("input,select,textarea,[contenteditable=true],.path-repair,#pathConfirm")
+    if (state.detailSource !== "random" && pathConfirm.hidden && !event.target.closest("input,select,textarea,[contenteditable=true],.path-repair,#pathConfirm")
         && !event.altKey && !event.ctrlKey && !event.metaKey && ["ArrowUp","ArrowDown"].includes(event.key)) {
       event.preventDefault();
       stepWork(event.key === "ArrowDown" ? 1 : -1);
@@ -1920,7 +1953,7 @@ document.addEventListener("keydown", (event) => {
     && !event.target.closest?.("input, textarea, select") && !event.target.isContentEditable) {
     event.preventDefault();
     document.querySelectorAll(openMenu).forEach((menu) => { menu.open = false; });
-    if (!el.folderPane.hidden) setActiveSection("works");
+    if (state.activeSection !== "works") setActiveSection("works");
     el.search.focus();
     return;
   }
@@ -1959,12 +1992,18 @@ el.details.addEventListener("close", () => {
   pinDetails.dataset.i18n = "detail.pin";
   pinDetails.textContent = t("detail.pin");
   const rj = state.detailWork?.rj;
+  const source = state.detailSource;
   const trigger = state.detailTrigger?.isConnected ? state.detailTrigger : null;
   clearRepair();
   state.detailWork = null;
+  state.detailSource = "works";
   state.detailTrigger = null;
   if (management.active) return;
   highlightWork();
+  if (source === "random") {
+    (trigger || document.querySelector("#randomSpinBtn"))?.focus({ preventScroll: true });
+    return;
+  }
   if (pinned && document.activeElement.matches("input,select,textarea")) return;
   if (!pinned) el.worksScroll.scrollTop = state.detailScroll;
   const target = trigger || el.worksScroll.querySelector(`[data-work-title="${CSS.escape(rj || "")}"]`);
@@ -2029,10 +2068,10 @@ coverSize.addEventListener("change", () => {
   hideCoverPreview();
 });
 
-function openCover(button) {
+function openCover(button, explicitWork = null) {
   if (!button || button.disabled) return;
   const rj = button.dataset.cover;
-  const work = state.detailWork?.rj === rj ? state.detailWork : state.works.find((item) => item.rj === rj);
+  const work = explicitWork || (state.detailWork?.rj === rj ? state.detailWork : state.works.find((item) => item.rj === rj));
   if (!work) return;
   hideCoverPreview();
   el.viewer.querySelector("h2").textContent = workTitle(work);
@@ -2084,13 +2123,17 @@ document.querySelector("#detailMetadata")?.addEventListener("click", (event) => 
   const set = new Set(next.tags || []);
   if (set.has(tag)) set.delete(tag); else set.add(tag);
   next.tags = [...set];
+  if (state.activeSection !== "works") {
+    if (el.details.open) el.details.close();
+    setActiveSection("works");
+  }
   loadWorks(next, { updateHistory: true });
 });
 document.querySelector("#copyDetailRj")?.addEventListener("click", async () => {
   const rj = state.detailWork?.rj;
   if (!rj) return;
   try { await navigator.clipboard?.writeText(rj); } catch { /* ignore */ }
-  showToast(t("detail.copiedRj", { rj }));
+  toast(t("detail.copiedRj", { rj }));
 });
 new ResizeObserver(() => {
   const activeTab = el.viewSwitch.querySelector('[aria-pressed="true"]');
@@ -2134,7 +2177,7 @@ el.jobCancel?.addEventListener("click", async () => {
 
 I18n.bindSwitcher();
 management.init();
-setActiveSection(window.location.hash === "#folders" ? "folders" : "works", { updateHash: false });
+setActiveSection(sectionFromHash(), { updateHash: false });
 loadWorks(queryFromUrl());
 updateRoots();
 resumeJobTracking();

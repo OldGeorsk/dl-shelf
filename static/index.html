@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/static/player.css">
   <link rel="stylesheet" href="/static/dock.css">
   <link rel="stylesheet" href="/static/cover-manager.css">
+  <link rel="stylesheet" href="/static/random.css">
 </head>
 <body class="library-layout works-page">
   <aside class="library-sidebar">
@@ -17,6 +18,7 @@
     <nav class="page-nav" aria-label="页面导航" data-i18n-aria="nav.label">
       <a aria-current="page" href="/" data-nav-view="works"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M4 5h13l3 3v11H4z"/><path d="M9 10h7M9 14h4"/><rect class="ico-accent" x="4" y="5" width="2.5" height="14" fill="var(--primary)" stroke="none"/></svg><span data-i18n="nav.works">作品列表</span></a>
       <a href="/#folders" data-nav-view="folders"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/><rect class="ico-accent" x="3" y="6" width="2.5" height="13" fill="var(--primary)" stroke="none"/></svg><span data-i18n="nav.folders">目录管理</span><em id="navPendingBadge" class="nav-pending-badge" hidden></em></a>
+      <a href="/#random" data-nav-view="random"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><rect x="4" y="4" width="16" height="16"/><path d="M12 4v3M12 17v3M4 12h3M17 12h3"/><rect class="ico-accent" x="10" y="10" width="4" height="4" fill="var(--primary)" stroke="currentColor"/></svg><span data-i18n="nav.random">每日随机</span></a>
       <a href="/stats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true"><path d="M3 19h18M5 19v-6h3v6M10.5 19V7h3v12M16 19v-9h3v9"/><rect class="ico-accent" x="10.5" y="5" width="3" height="2" fill="currentColor" stroke="none"/></svg><span data-i18n="nav.stats">资料库概览</span></a>
     </nav>
     <button type="button" id="sidebarExpandZone" class="sidebar-expand-zone" data-i18n-aria="layout.expandSidebar" aria-label="展开侧栏" hidden>
@@ -52,6 +54,13 @@
           <div class="ef-lockup-text">
             <span class="ef-lockup-en" aria-hidden="true">02 // FOLDERS &amp; SCANNING</span>
             <h1 data-i18n="folders.title">目录管理</h1>
+          </div>
+        </div>
+        <div id="randomLockup" class="ef-lockup" hidden>
+          <div class="ef-lockup-clip" aria-hidden="true"><div class="ef-lockup-block"><span class="ef-lockup-arrow">↘</span></div></div>
+          <div class="ef-lockup-text">
+            <span class="ef-lockup-en" aria-hidden="true">03 // DAILY RANDOM</span>
+            <h1 id="randomHeading" data-i18n="random.title">每日随机</h1>
           </div>
         </div>
       </div>
@@ -129,6 +138,17 @@
           <strong id="selectionCount" aria-live="polite"></strong>
         </div>
         </div>
+        <div id="randomTopControls" class="random-top-controls" hidden>
+          <button id="randomToggleFast" type="button" class="button secondary" aria-pressed="false">
+            <span data-i18n="random.turbo">极速模式</span>
+            <kbd>F</kbd>
+          </button>
+          <button id="randomToggleSound" type="button" class="button secondary" aria-pressed="true">
+            <span data-i18n="random.sound">机械音效</span>
+            <kbd>M</kbd>
+          </button>
+          <button id="randomResetDaily" type="button" class="button secondary" data-i18n="random.resetDaily">重置今日</button>
+        </div>
       </div>
     </header>
 
@@ -173,6 +193,54 @@
         <button type="button" class="mini-button" data-select-unowned></button>
         <div id="legacyGroups"></div>
       </details>
+    </section>
+
+    <section id="randomPane" class="random-workspace" aria-labelledby="randomHeading" hidden>
+      <div class="random-scroll">
+        <section class="pool-bar" aria-label="随机池筛选" data-i18n-aria="random.poolLabel">
+          <label class="pool-check">
+            <input id="randomFilterUnheard" type="checkbox">
+            <span data-i18n="random.filterUnheard">仅未听过</span>
+          </label>
+          <select id="randomFilterTag" class="pool-select" aria-label="标签" data-i18n-aria="facet.tags"></select>
+          <select id="randomFilterVa" class="pool-select" aria-label="声优" data-i18n-aria="facet.voice_actors"></select>
+          <select id="randomFilterCircle" class="pool-select" aria-label="社团" data-i18n-aria="facet.circles"></select>
+          <select id="randomFilterMinRating" class="pool-select" aria-label="最低评分" data-i18n-aria="random.filterMinRatingLabel"></select>
+          <div class="pool-meta">
+            <span id="randomPoolCount" class="pool-count">0 / 0</span>
+            <button id="randomClearFilters" type="button" class="mini-button" hidden data-i18n="random.filterClear">清除</button>
+          </div>
+        </section>
+
+        <section class="roller-chamber" aria-label="战术抽取轨道" data-i18n-aria="random.rollerLabel">
+          <div class="roller-ruler" aria-hidden="true"></div>
+          <div id="rollerViewport" class="roller-viewport">
+            <div id="rollerCrosshair" class="roller-crosshair" aria-hidden="true"></div>
+            <div id="rollerStrip" class="roller-strip"></div>
+          </div>
+          <div class="roller-ruler" aria-hidden="true"></div>
+          <div class="roller-actions">
+            <div class="roller-telemetry">
+              <span id="randomTelemetryDot" class="telemetry-dot"></span>
+              <span id="randomTelemetryText" data-i18n="random.telemetryReady">STANDBY // 就绪</span>
+            </div>
+            <button id="randomSpinBtn" type="button" class="button spin-cta">
+              <span id="randomSpinBtnLabel" data-i18n="random.btnDrawDaily">抽取今日作品</span>
+              <kbd>Space</kbd>
+            </button>
+          </div>
+        </section>
+
+        <section id="randomResultStage" class="result-stage is-hidden-state" aria-live="polite"></section>
+
+        <section id="randomHistoryPanel" class="history-panel" hidden>
+          <div class="history-header">
+            <span data-i18n="random.historyTitle">本次抽选记录</span>
+            <span id="randomHistoryHint">← / →</span>
+          </div>
+          <div id="randomHistoryStrip" class="history-strip" role="list"></div>
+        </section>
+      </div>
     </section>
 
     <div id="worksWorkspace" class="works-workspace">
@@ -422,5 +490,6 @@
   <script src="/static/dock.js"></script>
   <script src="/static/listening.js"></script>
   <script src="/static/player.js"></script>
+  <script src="/static/random.js"></script>
 </body>
 </html>

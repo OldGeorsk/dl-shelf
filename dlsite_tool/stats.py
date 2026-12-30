@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter
 from datetime import date
@@ -498,3 +499,61 @@ def _build_insight_items(
             },
         })
     return items
+
+
+def build_random_pool(
+    works: Iterable[Work],
+    *,
+    listened_rjs: Iterable[str] = (),
+    cached_thumb_rjs: Iterable[str] = (),
+    unheard_only: bool = False,
+    tag: str = "",
+    voice_actor: str = "",
+    circle: str = "",
+    min_rating: float | None = None,
+) -> dict[str, object]:
+    """Build the read-only random pool of works that have at least one local path."""
+    if min_rating is not None and (not math.isfinite(min_rating) or not (0.0 <= min_rating <= 5.0)):
+        raise ValueError("最低评分无效")
+
+    eligible = [work for work in works if work.local_paths]
+    listened_set = {str(rj).strip().upper() for rj in listened_rjs if str(rj).strip()}
+    thumb_set = {str(rj).strip().upper() for rj in cached_thumb_rjs if str(rj).strip()}
+
+    facets: dict[str, list[dict[str, object]]] = {}
+    for dimension in ("tags", "voice_actors", "circles"):
+        counts: Counter[str] = Counter()
+        for work in eligible:
+            counts.update(entities_for_work(work, dimension))
+        ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0].casefold(), item[0]))
+        facets[dimension] = [{"name": name, "count": count} for name, count in ordered]
+
+    clean_tag = tag.strip()
+    clean_va = voice_actor.strip()
+    clean_circle = circle.strip()
+    matched: list[dict[str, object]] = []
+    for work in eligible:
+        rj_key = work.rj.upper()
+        is_listened = rj_key in listened_set
+        if unheard_only and is_listened:
+            continue
+        if clean_tag and clean_tag not in split_tags(work.tags):
+            continue
+        if clean_va and clean_va not in split_voice_actors(work.voice_actors):
+            continue
+        if clean_circle and clean_circle not in split_circles(work.circle):
+            continue
+        if min_rating is not None and (work.rating_average is None or work.rating_average < min_rating):
+            continue
+        matched.append({
+            **work.to_dict(),
+            "listened": is_listened,
+            "has_cached_thumb": rj_key in thumb_set,
+        })
+
+    return {
+        "works": matched,
+        "total_eligible": len(eligible),
+        "matched_works": len(matched),
+        "facets": facets,
+    }

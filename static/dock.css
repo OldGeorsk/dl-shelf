@@ -59,7 +59,7 @@
 .a-dock :focus-visible {outline:2px solid white;box-shadow:0 0 0 4px black}
 .work-details[open]:has(> .a-dock:not([hidden])) {grid-template-rows:auto minmax(0,1fr) auto auto}
 @media(max-width:760px){
-  #worksWorkspace > .a-dock {position:sticky;bottom:0;z-index:4}
+  #worksWorkspace > .a-dock, .library-main > .a-dock {position:sticky;bottom:0;z-index:4}
 }
 @media(prefers-reduced-motion:no-preference){
   #player[data-motion="open"] {animation:dock-open 240ms var(--ease-snap) both}

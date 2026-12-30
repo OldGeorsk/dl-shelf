@@ -61,11 +61,13 @@
   }
 
   let session;
+  let activeReturnFocus = null;
   const dock = createPlayerDock((action, value) => session?.act(action, value), tr, stamp);
   const picker = document.querySelector("#trackPicker");
-  trigger.onclick = async () => {
-    const work = state.detailWork;
-    if (!session) return openPlayer(work);
+  async function playWork(work, returnFocusEl = null) {
+    if (!work) return;
+    activeReturnFocus = returnFocusEl;
+    if (!session) return openPlayer(work, undefined, undefined, returnFocusEl);
     if (work.rj === session.rj) return session.act("expand");
 
     // Keep the current session alive until another track is explicitly chosen.
@@ -85,15 +87,18 @@
       populate(tracks, sources, all, item => {
         picker.close();
         session.stop();
-        openPlayer(work, sources, item);
+        openPlayer(work, sources, item, returnFocusEl);
       });
       if (!all.length) tracks.textContent = tr("没有支持的音轨","No supported audio");
     } catch {
       tracks.textContent = tr("无法读取作品目录，请刷新后重试","Cannot read folders. Refresh and try again.");
     }
-  };
+  }
+  trigger.onclick = () => playWork(state.detailWork, trigger);
+  window.LibraryPlayer = { playWork };
 
-  async function openPlayer(work, files, initial) {
+  async function openPlayer(work, files, initial, returnFocusEl = null) {
+    activeReturnFocus = returnFocusEl;
     const audio = new Audio();
     const recorder = trackListening(audio);
     const browse = tr("文件浏览","Files"), immersive = tr("沉浸聆听","Immersive");
@@ -226,7 +231,12 @@
       audio.removeAttribute("src");
       audio.load();
       modal.close();
-      (el.details.open ? trigger : el.search).focus({preventScroll:true});
+      const fallback = state.activeSection === "random"
+        ? (document.querySelector("#randomSpinBtn") || el.search)
+        : (el.details.open ? trigger : el.search);
+      const target = activeReturnFocus?.isConnected ? activeReturnFocus : fallback;
+      activeReturnFocus = null;
+      target?.focus({preventScroll:true});
     }
 
     function options(value) {
@@ -510,7 +520,7 @@
         if (!valid() || id !== revision) return;
         binding = result.binding;
         audio.src = result.url;
-        recorder.attach(result);
+        recorder.attach(result, work.rj);
         audio.playbackRate = parseFloat($("speed").value);
         await audio.play();
       } catch (err) {

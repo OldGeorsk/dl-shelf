@@ -111,6 +111,19 @@ def storage(store, body):
     return {"limit": limit, "usage": totals, "protected": protected}
 
 
+def cached_thumb_rjs(store) -> set[str]:
+    path = store.db_path.with_name(store.db_path.stem + ".covers.sqlite3")
+    if not path.is_file():
+        return set()
+    with _cache_lock, closing(sqlite3.connect(path, timeout=15.0)) as db:
+        db.execute("PRAGMA busy_timeout = 5000")
+        try:
+            rows = db.execute("SELECT DISTINCT rj FROM images WHERE kind = 'thumb'").fetchall()
+        except sqlite3.OperationalError:
+            return set()
+    return {str(row[0]).upper() for row in rows if row[0]}
+
+
 def cached(store, rj, kind, stamp=None, *, rebuild_thumb=False):
     with cache(store) as db:
         # Check both sizes in one connection, without loading an HD blob on a thumbnail hit.
@@ -650,6 +663,8 @@ def request(store, body, cancel=None):
                 return encode(read_image(path), "thumb")
         kind = body.get("kind")
         if action == "image" and kind in ("thumb", "hd"):
+            if body.get("cache_only"):
+                return cached(store, rj, kind)
             return resolve(store, work, kind, proxy, cancel)
         raise ValueError
 

@@ -19,6 +19,10 @@ assert.equal(loadI18n("en", "zh-CN").t("works.settings"), "Settings");
 assert.equal(loadI18n("en", "zh-CN").t("page.count", { page: 2, total: 3 }), "Page 2 of 3");
 assert.equal(loadI18n("en", "en-US").t("stats.insight.total", { total: 3 }), "The current view contains 3 unique RJ works.");
 assert.equal(loadI18n("en", "en-US").t("missing.key"), "missing.key");
+assert.equal(loadI18n("zh-CN", "zh-CN").t("nav.random"), "每日随机");
+assert.equal(loadI18n("en", "en-US").t("nav.random"), "Daily Random");
+assert.equal(loadI18n("en", "en-US").t("random.btnDrawDaily"), "Draw Today's Pick");
+assert.equal(loadI18n("zh-CN", "zh-CN").t("random.telemetryLocked", { rj: "RJ00000001" }), "LOCKED // RJ00000001");
 
 const styles = fs.readFileSync("static/library.css", "utf8");
 const selectedRule = styles.match(/\.locale-switch button\[aria-pressed="true"\]\s*\{([^}]+)\}/)?.[1] || "";

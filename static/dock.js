@@ -23,16 +23,19 @@ function createPlayerDock(act, tr, stamp) {
   bar.hidden = true;
   const footer = document.querySelector(".works-footer");
   const folders = document.querySelector("#folderPane");
+  const randomPane = document.querySelector("#randomPane");
   // An open modal makes everything outside it inert.
   function place() {
     if (el.details.matches(":modal")) el.details.append(bar);
     else if (!folders.hidden) folders.after(bar);
+    else if (randomPane && !randomPane.hidden) randomPane.after(bar);
     else footer.before(bar);
   }
   place();
   const placement = new MutationObserver(place);
   placement.observe(el.details, {attributes:true, attributeFilter:["open"]});
   placement.observe(folders, {attributes:true, attributeFilter:["hidden"]});
+  if (randomPane) placement.observe(randomPane, {attributes:true, attributeFilter:["hidden"]});
   const find = selector => bar.querySelector(selector);
   const grip = find(".a-grip"), seek = find(".a-seek");
   const play = find("[data-do=toggle]"), mode = find("[data-do=mode]");

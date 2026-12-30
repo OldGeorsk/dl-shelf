@@ -38,7 +38,7 @@ from dlsite_tool.scraper import (
     fetch_metrics,
     fetch_metrics_batch,
 )
-from dlsite_tool.stats import build_stats, filter_works, search_library
+from dlsite_tool.stats import build_random_pool, build_stats, filter_works, search_library
 
 _DEFAULT_FETCH_METADATA = fetch_metadata
 _DEFAULT_FETCH_METRICS = fetch_metrics
@@ -78,6 +78,7 @@ ERROR_CODES = {
     "指定排序方向前必须选择排序字段": "error.sort_field_required",
     "发售年份必须是四位数字": "error.invalid_release_year",
     "抓取状态无效": "error.invalid_status",
+    "最低评分无效": "error.invalid_min_rating",
 }
 SENSITIVE_PATHS = {
     "/api/scan-roots",
@@ -152,6 +153,8 @@ class AppHandler(BaseHTTPRequestHandler):
             self._works(parsed.query)
         elif parsed.path == "/api/stats":
             self._stats(parsed.query)
+        elif parsed.path == "/api/random-pool":
+            self._random_pool(parsed.query)
         elif parsed.path == "/api/export":
             self._export(parsed.query)
         elif parsed.path == "/api/audio":
@@ -629,6 +632,40 @@ class AppHandler(BaseHTTPRequestHandler):
             self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
         self._json(payload)
+
+    def _random_pool(self, query: str) -> None:
+        params = urllib.parse.parse_qs(query, keep_blank_values=False)
+        def first(name: str) -> str:
+            return str(params.get(name, [""])[0]).strip()
+        raw_min = first("min_rating")
+        min_rating: float | None = None
+        if raw_min:
+            try:
+                min_rating = float(raw_min)
+            except ValueError:
+                self._json({"error": "最低评分无效"}, HTTPStatus.BAD_REQUEST)
+                return
+        try:
+            with Store(DB_PATH) as store:
+                works = store.list_works()
+                listened_rjs = {
+                    row[0] for row in store.conn.execute("SELECT DISTINCT rj FROM listening")
+                }
+                cached_thumbs = covers.cached_thumb_rjs(store)
+            payload = build_random_pool(
+                works,
+                listened_rjs=listened_rjs,
+                cached_thumb_rjs=cached_thumbs,
+                unheard_only=first("unheard").lower() in {"1", "true"},
+                tag=first("tag"),
+                voice_actor=first("voice_actor"),
+                circle=first("circle"),
+                min_rating=min_rating,
+            )
+        except ValueError as exc:
+            self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+        self._json(payload, headers={"Cache-Control": "no-store"})
 
     def _export(self, query: str) -> None:
         query_params = urllib.parse.parse_qs(query, keep_blank_values=False)
